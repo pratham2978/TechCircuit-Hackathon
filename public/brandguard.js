@@ -18,14 +18,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadWorkspaces();
   await switchTab('dashboard');
   calculateContrast(); // Initial WCAG calculation
+  if (typeof initMascotHelp === 'function') {
+    initMascotHelp();
+  }
 });
 
 // --- ROLE-BASED ACCESS CONTROL (RBAC) ---
 const ROLE_PERMISSIONS = {
-  admin: ['dashboard', 'workspaces', 'rules', 'claims', 'studio', 'queue', 'passport', 'audit'],
-  brand_manager: ['dashboard', 'workspaces', 'rules', 'claims', 'passport'],
-  creator: ['studio', 'passport'],
-  reviewer: ['queue', 'dashboard', 'passport']
+  admin: ['dashboard', 'workspaces', 'rules', 'claims', 'studio', 'queue', 'imagechecks', 'passport', 'audit'],
+  brand_manager: ['dashboard', 'workspaces', 'rules', 'claims', 'imagechecks', 'passport'],
+  creator: ['studio', 'imagechecks', 'passport'],
+  reviewer: ['queue', 'dashboard', 'imagechecks', 'passport']
 };
 
 const DEFAULT_TAB_FOR_ROLE = {
@@ -164,6 +167,19 @@ function updateUserUI() {
   if (!allowedTabs.includes(STATE.activeTab)) {
     const defaultTab = DEFAULT_TAB_FOR_ROLE[rawRole] || allowedTabs[0];
     switchTab(defaultTab);
+  }
+
+  if (typeof isTutorialActive !== 'undefined' && isTutorialActive) {
+    showTutorialStep(0);
+  }
+
+  // Auto-start tutorial for first-time visitors (runs after auth completes reliably)
+  const _dismissed = localStorage.getItem(MASCOT_STORAGE_KEY) === 'true';
+  if (!_dismissed && typeof isTutorialActive !== 'undefined' && !isTutorialActive) {
+    // Small delay so the dashboard tabs/layout have rendered
+    setTimeout(() => {
+      if (!isTutorialActive) startTutorial(0);
+    }, 600);
   }
 }
 
@@ -329,6 +345,9 @@ function switchTab(tabName) {
     sec.classList.toggle('active', sec.id === `view-${tabName}`);
   });
   refreshCurrentTab();
+  if (typeof updateMascotContextView === 'function') {
+    updateMascotContextView();
+  }
 }
 
 function refreshCurrentTab() {
@@ -416,11 +435,11 @@ async function loadDashboard() {
             <td><span style="font-size: 12px; color: var(--ink-muted);">${escapeHtml(topReasonLabel)}</span></td>
             <td>
               ${isFlagged
-                ? '<span class="badge badge-danger" style="font-size: 10px; font-weight:700;">⚠️ Needs Clarification</span>'
-                : '<span class="badge badge-verified" style="font-size: 10px;">✓ Healthy</span>'}
+                ? '<span class="badge badge-danger" style="font-size: 10px; font-weight:700;">Needs Clarification</span>'
+                : '<span class="badge badge-verified" style="font-size: 10px;">Healthy</span>'}
             </td>
             <td>
-              <button class="btn btn-sm btn-primary" style="padding: 3px 8px; font-size: 11px;" onclick="openEditRuleModal(${rh.id})">${isFlagged ? '✏️ Clarify Rule' : 'Edit'}</button>
+              <button class="btn btn-sm btn-primary" style="padding: 3px 8px; font-size: 11px;" onclick="openEditRuleModal(${rh.id})">${isFlagged ? 'Clarify Rule' : 'Edit'}</button>
             </td>
           `;
           ruleHealthTbody.appendChild(tr);
@@ -497,7 +516,7 @@ async function handleGuidelineUpload(event) {
 
   const btn = document.getElementById('btn-upload-guideline');
   btn.disabled = true;
-  btn.textContent = '⏳ Compiling Constitution...';
+  btn.textContent = 'Compiling Constitution...';
 
   const formData = new FormData();
   formData.append('guideline_file', fileInput.files[0]);
@@ -514,7 +533,7 @@ async function handleGuidelineUpload(event) {
       box.className = 'card';
       box.style.borderColor = 'var(--lime)';
       box.innerHTML = `
-        <h4 style="color: var(--lime); margin-bottom: 6px;">🎉 Constitution Compiled Successfully</h4>
+        <h4 style="color: var(--lime); margin-bottom: 6px;">Constitution Compiled Successfully</h4>
         <p style="font-size: 13px;">Extracted <strong>${extractedCount}</strong> candidate requirements with modal keywords and page/section references.</p>
         <button class="btn btn-sm btn-primary" style="margin-top: 10px;" onclick="switchTab('rules')">Review & Approve Candidate Rules →</button>
       `;
@@ -526,7 +545,7 @@ async function handleGuidelineUpload(event) {
     showToast(err.message || 'Guideline ingestion failed', 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = '⚡ Ingest & Compile Rules';
+    btn.textContent = 'Ingest & Compile Rules';
   }
 }
 
@@ -544,7 +563,7 @@ async function loadDocuments() {
       const displayName = doc.original_name || doc.filename;
       const ext = displayName.split('.').pop().toUpperCase();
       tr.innerHTML = `
-        <td style="font-weight: 600;">📄 ${escapeHtml(displayName)}</td>
+        <td style="font-weight: 600;"><span style="display:inline-flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ${escapeHtml(displayName)}</span></td>
         <td style="text-transform: uppercase; font-family: var(--font-mono); font-size: 12px;"><span class="badge badge-info">${ext}</span></td>
         <td>${doc.page_count || 1} pages</td>
         <td><span class="badge badge-pending">${doc.total_rules_count || 0} Rules (${doc.approved_rules_count || 0} Approved)</span></td>
@@ -601,7 +620,7 @@ async function loadRules() {
           </div>
           <div style="font-size: 15px; font-weight: 600; margin-bottom: 6px;">${escapeHtml(ruleDisplayTitle)}</div>
           ${rule.description && rule.description !== rule.title ? `<div style="font-size: 13px; color: var(--ink-muted); margin-bottom: 8px;">${escapeHtml(rule.description)}</div>` : ''}
-          ${rule.replacement_or_guidance ? `<div style="font-size: 12px; color: var(--lime); margin-bottom: 8px;">💡 Guidance: ${escapeHtml(rule.replacement_or_guidance)}</div>` : ''}
+          ${rule.replacement_or_guidance ? `<div style="font-size: 12px; color: var(--lime); margin-bottom: 8px;">Guidance: ${escapeHtml(rule.replacement_or_guidance)}</div>` : ''}
           <div class="citation-box">
             <strong>Source Citation:</strong> "${escapeHtml(ruleCitation)}"
             <br><span style="color: var(--ink-muted); font-size: 11px;">Document: ${escapeHtml(docName)}</span>
@@ -609,12 +628,12 @@ async function loadRules() {
         </div>
         ${isCandidate && canManageRules ? `
           <div style="display: flex; gap: 8px; flex-shrink: 0;">
-            <button class="btn btn-sm btn-primary" onclick="approveRule(${rule.id})">✅ Approve Rule</button>
-            <button class="btn btn-sm btn-danger" onclick="rejectRule(${rule.id})">❌ Reject</button>
+            <button class="btn btn-sm btn-primary" onclick="approveRule(${rule.id})">Approve Rule</button>
+            <button class="btn btn-sm btn-danger" onclick="rejectRule(${rule.id})">Reject</button>
           </div>
         ` : `
           <span style="font-size: 12px; color: var(--ink-dim); flex-shrink: 0;">
-            ${rule.status === 'approved' ? `✅ Approved by ${escapeHtml(rule.approved_by || 'Admin')}` : rule.status === 'rejected' ? `❌ Rejected` : `Decided by ${escapeHtml(rule.reviewed_by || 'Manager')}`}
+            ${rule.status === 'approved' ? `Approved by ${escapeHtml(rule.approved_by || 'Admin')}` : rule.status === 'rejected' ? `Rejected` : `Decided by ${escapeHtml(rule.reviewed_by || 'Manager')}`}
           </span>
         `}
       `;
@@ -685,10 +704,12 @@ async function loadClaims() {
       const statusBadge = statusClassMap[cs] || 'badge-info';
       const statusText = statusTextMap[cs] || cs.toUpperCase();
 
-      const ec = claim.evidence_card || {};
-      const evidenceSummary = ec.source
-        ? `<strong>${escapeHtml(ec.evidence_title || ec.source)}</strong><br><span style="color:var(--ink-dim);font-size:12px;">${escapeHtml(ec.source)}</span>${ec.doc_reference ? `<br><span style="font-family:var(--font-mono);font-size:10px;color:var(--ink-dim);">${escapeHtml(ec.doc_reference)}</span>` : ''}`
-        : `<span style="color: var(--warning); font-size: 12px;">⚠️ No evidence attached</span>`;
+      const ec = claim.evidence_card || (claim.evidence && claim.evidence[0]) || {};
+      const evTitle = ec.evidence_title || ec.source_name || ec.source;
+      const evSource = ec.source || ec.source_name;
+      const evidenceSummary = evTitle
+        ? `<strong>${escapeHtml(evTitle)}</strong><br><span style="color:var(--ink-dim);font-size:12px;">${escapeHtml(evSource || '')}</span>${ec.doc_reference ? `<br><span style="font-family:var(--font-mono);font-size:10px;color:var(--ink-dim);">${escapeHtml(ec.doc_reference)}</span>` : ''}`
+        : `<span style="color: var(--warning); font-size: 12px;">No evidence attached</span>`;
 
       const reasonTooltip = claim.status_reason ? `title="${escapeHtml(claim.status_reason)}"` : '';
 
@@ -838,7 +859,7 @@ function renderFindings(findings) {
   if (!findings || findings.length === 0) {
     container.innerHTML = `
       <div style="text-align: center; color: var(--lime); padding: 30px 0;">
-        ✨ <strong>No Violations Found!</strong> Content fully aligns with approved brand guidelines, tone parameters, and marketing claims.
+        <strong>No Violations Found</strong> — Content fully aligns with approved brand guidelines, tone parameters, and marketing claims.
       </div>
     `;
     return;
@@ -862,10 +883,10 @@ function renderFindings(findings) {
     // API-based accept button when finding persisted server-side (has .id)
     const hasApiAccept = f.id && f.matched_text && f.suggested_correction;
     const acceptBtn = hasApiAccept
-      ? `<button class="btn btn-sm btn-primary" onclick="acceptFindingById(${f.id})" id="accept-btn-${f.id}">✅ Accept Suggestion</button>`
+      ? `<button class="btn btn-sm btn-primary" onclick="acceptFindingById(${f.id})" id="accept-btn-${f.id}">Accept Suggestion</button>`
       : (f.suggested_correction ? `<button class="btn btn-sm btn-primary" onclick="acceptCorrection('${escapeHtml(f.matched_text||'')}', '${escapeHtml(f.suggested_correction)}')">Accept Suggestion</button>` : '');
     const dismissBtn = f.id
-      ? `<button class="btn btn-sm" style="background:rgba(239,68,68,0.15); color:#f87171; border:1px solid rgba(239,68,68,0.3);" onclick="openDismissModal(${f.id})" id="dismiss-btn-${f.id}">❌ Dismiss Finding</button>`
+      ? `<button class="btn btn-sm" style="background:rgba(239,68,68,0.15); color:#f87171; border:1px solid rgba(239,68,68,0.3);" onclick="openDismissModal(${f.id})" id="dismiss-btn-${f.id}">Dismiss Finding</button>`
       : '';
 
     card.innerHTML = `
@@ -879,7 +900,7 @@ function renderFindings(findings) {
       ${citation}
       ${evidenceCardHtml}
       ${f.suggested_correction ? `
-        <div class="finding-suggestion">💡 <strong>Suggested Replacement:</strong> "${escapeHtml(f.suggested_correction)}"</div>
+        <div class="finding-suggestion"><strong>Suggested Replacement:</strong> "${escapeHtml(f.suggested_correction)}"</div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">${acceptBtn} ${dismissBtn}</div>
       ` : ''}
     `;
@@ -899,11 +920,11 @@ async function acceptFindingById(findingId) {
       runComplianceReview();
     } else {
       showToast(res.error || 'Could not apply suggestion', 'error');
-      if (btn) { btn.disabled = false; btn.textContent = '✅ Accept Suggestion'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Accept Suggestion'; }
     }
   } catch (err) {
     showToast(err.message || 'Accept failed', 'error');
-    if (btn) { btn.disabled = false; btn.textContent = '✅ Accept Suggestion'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Accept Suggestion'; }
   }
 }
 
@@ -1124,7 +1145,7 @@ async function loadBrandPassport() {
       <div style="border-bottom: 1px solid var(--border); padding-bottom: 14px;">
         <span style="color: var(--ink-dim); font-size: 11px; text-transform: uppercase; font-weight: 700;">Preferred Voice & Tone</span>
         <div style="font-weight: 600; font-size: 15px; margin-top: 2px;">${escapeHtml(ws.preferred_tone || 'Professional, Confident, Authoritative')}</div>
-        ${ml.accuracy ? `<div style="font-size: 12px; color: var(--cyan); margin-top: 4px;">🤖 Local Tone Classifier: ${ml.name || 'scikit-learn'} (${Math.round(ml.accuracy * 100)}% test accuracy)</div>` : ''}
+        ${ml.accuracy ? `<div style="font-size: 12px; color: var(--cyan); margin-top: 4px;">Local Tone Classifier: ${ml.name || 'scikit-learn'} (${Math.round(ml.accuracy * 100)}% test accuracy)</div>` : ''}
       </div>
 
       <div style="border-bottom: 1px solid var(--border); padding-bottom: 14px;">
@@ -1285,6 +1306,385 @@ function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// ==========================================================================
+// BRANDGUARD INTERACTIVE GAME-STYLE PRODUCT TUTORIAL CONTROLLER
+// ==========================================================================
+
+const MASCOT_STORAGE_KEY = 'brandguard_mascot_dismissed';
+
+// Tailored 5-7 step tutorial tracks per role
+const TUTORIAL_ROLE_STEPS = {
+  admin: [
+    {
+      title: 'Health Dashboard',
+      desc: 'See your brand’s review status and important activity at a glance.',
+      tab: 'dashboard',
+      selector: '.nav-tabs button[data-tab="dashboard"]'
+    },
+    {
+      title: 'Workspaces & Guidelines',
+      desc: 'Keep each brand’s guidelines and content organised.',
+      tab: 'workspaces',
+      selector: '.nav-tabs button[data-tab="workspaces"]'
+    },
+    {
+      title: 'Brand Rules',
+      desc: 'Set the language and terminology your content must follow.',
+      tab: 'rules',
+      selector: '.nav-tabs button[data-tab="rules"]'
+    },
+    {
+      title: 'Claims & Evidence',
+      desc: 'Check whether product claims have approved supporting evidence.',
+      tab: 'claims',
+      selector: '.nav-tabs button[data-tab="claims"]'
+    },
+    {
+      title: 'Review Studio',
+      desc: 'Inspect content, understand flagged issues, and review suggested fixes.',
+      tab: 'studio',
+      selector: '.nav-tabs button[data-tab="studio"]'
+    },
+    {
+      title: 'Reviewer Queue',
+      desc: 'Review submitted content and record your decisions.',
+      tab: 'queue',
+      selector: '.nav-tabs button[data-tab="queue"]'
+    },
+    {
+      title: 'Brand Passport & WCAG',
+      desc: 'Check colour contrast against WCAG accessibility requirements.',
+      tab: 'passport',
+      selector: '.nav-tabs button[data-tab="passport"]'
+    }
+  ],
+  brand_manager: [
+    {
+      title: 'Health Dashboard',
+      desc: 'See your brand’s review status and important activity at a glance.',
+      tab: 'dashboard',
+      selector: '.nav-tabs button[data-tab="dashboard"]'
+    },
+    {
+      title: 'Workspaces & Guidelines',
+      desc: 'Keep each brand’s guidelines and content organised.',
+      tab: 'workspaces',
+      selector: '.nav-tabs button[data-tab="workspaces"]'
+    },
+    {
+      title: 'Brand Rules',
+      desc: 'Set the language and terminology your content must follow.',
+      tab: 'rules',
+      selector: '.nav-tabs button[data-tab="rules"]'
+    },
+    {
+      title: 'Claims & Evidence',
+      desc: 'Check whether product claims have approved supporting evidence.',
+      tab: 'claims',
+      selector: '.nav-tabs button[data-tab="claims"]'
+    },
+    {
+      title: 'Brand Passport & WCAG',
+      desc: 'Check colour contrast against WCAG accessibility requirements.',
+      tab: 'passport',
+      selector: '.nav-tabs button[data-tab="passport"]'
+    }
+  ],
+  creator: [
+    {
+      title: 'Review Studio',
+      desc: 'Draft and review your marketing content in one dedicated workspace.',
+      tab: 'studio',
+      selector: '.nav-tabs button[data-tab="studio"]'
+    },
+    {
+      title: 'Content Editor',
+      desc: 'Write or paste your marketing copy here to prepare it for review.',
+      tab: 'studio',
+      selector: '#draft-content'
+    },
+    {
+      title: 'Review Engine',
+      desc: 'Inspect content, understand flagged issues, and review suggested fixes.',
+      tab: 'studio',
+      selector: 'button[onclick="runComplianceReview()"]'
+    },
+    {
+      title: 'Brand Passport & WCAG',
+      desc: 'Check colour contrast against WCAG accessibility requirements.',
+      tab: 'passport',
+      selector: '.nav-tabs button[data-tab="passport"]'
+    },
+    {
+      title: 'Contrast Calculator',
+      desc: 'Test text and background colors for WCAG AA and AAA compliance.',
+      tab: 'passport',
+      selector: '#wcag-fg'
+    }
+  ],
+  reviewer: [
+    {
+      title: 'Health Dashboard',
+      desc: 'See your brand’s review status and important activity at a glance.',
+      tab: 'dashboard',
+      selector: '.nav-tabs button[data-tab="dashboard"]'
+    },
+    {
+      title: 'Reviewer Queue',
+      desc: 'Review submitted content and record your decisions.',
+      tab: 'queue',
+      selector: '.nav-tabs button[data-tab="queue"]'
+    },
+    {
+      title: 'Queue Submissions',
+      desc: 'Inspect creator drafts, review evidence citations, and verify policy compliance.',
+      tab: 'queue',
+      selector: '#view-queue .table-container'
+    },
+    {
+      title: 'Brand Passport & WCAG',
+      desc: 'Check colour contrast against WCAG accessibility requirements.',
+      tab: 'passport',
+      selector: '.nav-tabs button[data-tab="passport"]'
+    },
+    {
+      title: 'Contrast Calculator',
+      desc: 'Verify compliance with accessibility standards and contrast ratios.',
+      tab: 'passport',
+      selector: '#wcag-fg'
+    }
+  ]
+};
+
+let currentTutorialStep = 0;
+let isTutorialActive = false;
+
+function getActiveTutorialSteps() {
+  const rawRole = (STATE.user && STATE.user.role ? STATE.user.role : 'creator').toLowerCase().replace(/[\s-]/g, '_');
+  return TUTORIAL_ROLE_STEPS[rawRole] || TUTORIAL_ROLE_STEPS.creator;
+}
+
+function initMascotHelp() {
+  const isDismissed = localStorage.getItem(MASCOT_STORAGE_KEY) === 'true';
+
+  // Listen for Escape key
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isTutorialActive) {
+      endTutorial(true);
+    }
+  });
+
+  // Listen for resize and scroll to keep spotlight & card aligned
+  window.addEventListener('resize', () => {
+    if (isTutorialActive) repositionTutorial();
+  });
+  window.addEventListener('scroll', () => {
+    if (isTutorialActive) repositionTutorial();
+  }, { passive: true });
+
+  // Auto-start is handled in updateUserUI() after auth completes
+}
+
+function startTutorial(stepIndex = 0) {
+  isTutorialActive = true;
+  currentTutorialStep = stepIndex;
+
+  const overlay = document.getElementById('tutorial-overlay');
+  const spotlight = document.getElementById('tutorial-spotlight');
+  const card = document.getElementById('tutorial-card');
+
+  if (overlay) {
+    overlay.style.display = 'block';
+    requestAnimationFrame(() => overlay.classList.add('active'));
+  }
+  if (spotlight) spotlight.style.display = 'block';
+  if (card) {
+    card.style.display = 'flex';
+    requestAnimationFrame(() => card.classList.add('active'));
+  }
+
+  showTutorialStep(currentTutorialStep);
+}
+
+function showTutorialStep(index) {
+  const steps = getActiveTutorialSteps();
+  if (index < 0 || index >= steps.length) {
+    endTutorial(true);
+    return;
+  }
+
+  currentTutorialStep = index;
+  const step = steps[currentTutorialStep];
+
+  // Navigate to target tab if needed
+  if (step.tab && STATE.activeTab !== step.tab) {
+    switchTab(step.tab);
+  }
+
+  // Update card contents
+  const titleEl = document.getElementById('tutorial-step-title');
+  const progressEl = document.getElementById('tutorial-step-progress');
+  const descEl = document.getElementById('tutorial-step-desc');
+  const prevBtn = document.getElementById('tutorial-prev-btn');
+  const nextBtn = document.getElementById('tutorial-next-btn');
+
+  if (titleEl) titleEl.textContent = step.title;
+  if (progressEl) progressEl.textContent = `Step ${currentTutorialStep + 1} of ${steps.length}`;
+  if (descEl) descEl.textContent = step.desc;
+
+  if (prevBtn) {
+    prevBtn.disabled = currentTutorialStep === 0;
+    prevBtn.style.opacity = currentTutorialStep === 0 ? '0.4' : '1';
+  }
+
+  if (nextBtn) {
+    if (currentTutorialStep === steps.length - 1) {
+      nextBtn.textContent = 'Finish';
+      nextBtn.classList.add('btn-primary');
+    } else {
+      nextBtn.textContent = 'Next';
+    }
+  }
+
+  // Allow DOM rendering/tab switch to settle, then position
+  setTimeout(() => {
+    repositionTutorial();
+  }, 80);
+}
+
+function repositionTutorial() {
+  if (!isTutorialActive) return;
+  const steps = getActiveTutorialSteps();
+  const step = steps[currentTutorialStep];
+  if (!step) return;
+
+  let targetEl = document.querySelector(step.selector);
+
+  // Fallback if specific sub-selector is not yet rendered
+  if (!targetEl || targetEl.offsetParent === null) {
+    targetEl = document.querySelector(`.nav-tabs button[data-tab="${step.tab}"]`) || document.getElementById(`view-${step.tab}`);
+  }
+
+  if (!targetEl) return;
+
+  // Scroll into view gently if needed
+  targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+
+  requestAnimationFrame(() => {
+    positionSpotlightAndCard(targetEl);
+  });
+}
+
+function positionSpotlightAndCard(targetEl) {
+  const spotlight = document.getElementById('tutorial-spotlight');
+  const card = document.getElementById('tutorial-card');
+  if (!targetEl || !spotlight || !card) return;
+
+  const rect = targetEl.getBoundingClientRect();
+  const pad = 6;
+
+  // Spotlight position
+  const spotTop = Math.max(0, rect.top - pad);
+  const spotLeft = Math.max(0, rect.left - pad);
+  const spotWidth = Math.max(20, rect.width + pad * 2);
+  const spotHeight = Math.max(20, rect.height + pad * 2);
+
+  spotlight.style.top = `${spotTop}px`;
+  spotlight.style.left = `${spotLeft}px`;
+  spotlight.style.width = `${spotWidth}px`;
+  spotlight.style.height = `${spotHeight}px`;
+
+  // Dynamic card positioning
+  const cardWidth = Math.min(330, window.innerWidth - 28);
+  card.style.width = `${cardWidth}px`;
+  const cardHeight = card.offsetHeight || 150;
+
+  // Horizontal position: center relative to spotlight, clamped within window
+  let cardLeft = spotLeft + (spotWidth / 2) - (cardWidth / 2);
+  if (cardLeft + cardWidth > window.innerWidth - 14) {
+    cardLeft = window.innerWidth - cardWidth - 14;
+  }
+  if (cardLeft < 14) {
+    cardLeft = 14;
+  }
+
+  // Vertical position: prefer below target if room, else above target
+  const spaceBelow = window.innerHeight - (spotTop + spotHeight);
+  const spaceAbove = spotTop;
+  let cardTop = 0;
+
+  if (spaceBelow >= cardHeight + 14) {
+    cardTop = spotTop + spotHeight + 10;
+  } else if (spaceAbove >= cardHeight + 14) {
+    cardTop = spotTop - cardHeight - 10;
+  } else {
+    // If tight space, place in the larger available space
+    if (spaceBelow > spaceAbove) {
+      cardTop = Math.min(window.innerHeight - cardHeight - 14, spotTop + spotHeight + 10);
+    } else {
+      cardTop = Math.max(14, spotTop - cardHeight - 10);
+    }
+  }
+
+  card.style.top = `${cardTop}px`;
+  card.style.left = `${cardLeft}px`;
+}
+
+function nextTutorialStep() {
+  const steps = getActiveTutorialSteps();
+  if (currentTutorialStep < steps.length - 1) {
+    showTutorialStep(currentTutorialStep + 1);
+  } else {
+    // Finish
+    endTutorial(true);
+    showToast('Tutorial complete! Tap the mascot anytime to replay.', 'success');
+  }
+}
+
+function prevTutorialStep() {
+  if (currentTutorialStep > 0) {
+    showTutorialStep(currentTutorialStep - 1);
+  }
+}
+
+function endTutorial(markDismissed = true) {
+  isTutorialActive = false;
+
+  const overlay = document.getElementById('tutorial-overlay');
+  const spotlight = document.getElementById('tutorial-spotlight');
+  const card = document.getElementById('tutorial-card');
+
+  if (overlay) overlay.classList.remove('active');
+  if (card) card.classList.remove('active');
+
+  setTimeout(() => {
+    if (!isTutorialActive) {
+      if (overlay) overlay.style.display = 'none';
+      if (spotlight) spotlight.style.display = 'none';
+      if (card) card.style.display = 'none';
+    }
+  }, 220);
+
+  if (markDismissed) {
+    localStorage.setItem(MASCOT_STORAGE_KEY, 'true');
+  }
+}
+
+// Compatibility aliases
+function toggleMascotHelp() {
+  if (isTutorialActive) {
+    endTutorial(true);
+  } else {
+    startTutorial(0);
+  }
+}
+function openMascotHelp() { startTutorial(0); }
+function closeMascotHelp() { endTutorial(true); }
+function minimizeMascotHelp() { endTutorial(true); }
+function updateMascotContextView() {
+  if (isTutorialActive) repositionTutorial();
+}
+
 
 // --- SPEC #2: DISMISS FINDING & RULE CLARIFICATION HELPERS ---
 function openDismissModal(findingId) {
@@ -1415,7 +1815,7 @@ async function handleImageAudit(event) {
   try {
     const res = await apiFetch('/api/images/check', 'POST', formData);
     btn.disabled = false;
-    btn.textContent = '🔍 Run Image & Accessibility Audit';
+    btn.textContent = 'Run Image & Accessibility Audit';
 
     if (res && res.success) {
       renderImageFindings(res);
@@ -1425,7 +1825,7 @@ async function handleImageAudit(event) {
     }
   } catch (err) {
     btn.disabled = false;
-    btn.textContent = '🔍 Run Image & Accessibility Audit';
+    btn.textContent = 'Run Image & Accessibility Audit';
     showToast(err.message || 'Audit request failed', 'error');
   }
 }
@@ -1441,7 +1841,7 @@ function renderImageFindings(data) {
   countBadge.textContent = data.findings ? data.findings.length : 0;
   if (data.findings.length === 0) {
     summaryPill.className = 'badge badge-verified';
-    summaryPill.textContent = '✓ 100% Brand & WCAG Compliant';
+    summaryPill.textContent = '100% Brand & WCAG Compliant';
   } else {
     summaryPill.className = 'badge badge-danger';
     summaryPill.textContent = `${data.summary.high || 0} Critical / ${data.summary.medium || 0} Warning`;
@@ -1458,7 +1858,7 @@ function renderImageFindings(data) {
         <span style="width:16px; height:16px; border-radius:4px; background:${c.hex}; display:inline-block; border:1px solid rgba(255,255,255,0.3);"></span>
         <span style="font-family:var(--font-mono); font-weight:600;">${c.hex}</span>
         <span style="color:var(--ink-muted);">${c.coverage_pct}%</span>
-        ${c.is_off_palette ? '<span style="color:#f87171; font-weight:700;">⚠️ Off-Palette</span>' : '<span style="color:var(--lime);">✓ Palette</span>'}
+        ${c.is_off_palette ? '<span style="color:#f87171; font-weight:700;">Off-Palette</span>' : '<span style="color:var(--lime);">Palette Compliant</span>'}
       `;
       colorsBar.appendChild(swatch);
     });
@@ -1471,7 +1871,7 @@ function renderImageFindings(data) {
   if (!data.findings || data.findings.length === 0) {
     container.innerHTML = `
       <div style="text-align: center; color: var(--lime); padding: 30px 0;">
-        ✨ <strong>No Violations Found!</strong> Image palette strictly adheres to brand guidelines and passes all WCAG 2.1 accessibility criteria.
+        <strong>No Violations Found</strong> Image palette strictly adheres to brand guidelines and passes all WCAG 2.1 accessibility criteria.
       </div>
     `;
     return;
@@ -1490,7 +1890,7 @@ function renderImageFindings(data) {
       <p style="font-size:13px; color:var(--ink-muted); margin-bottom:6px;">${escapeHtml(f.explanation)}</p>
       ${f.matched_text ? `<div class="finding-quote">"${escapeHtml(f.matched_text)}"</div>` : ''}
       <div class="citation-box"><strong>Cited Standard:</strong> ${escapeHtml(f.evidence_reference || '')}</div>
-      ${f.suggested_correction ? `<div class="finding-suggestion">💡 <strong>Guidance:</strong> ${escapeHtml(f.suggested_correction)}</div>` : ''}
+      ${f.suggested_correction ? `<div class="finding-suggestion"><strong>Guidance:</strong> ${escapeHtml(f.suggested_correction)}</div>` : ''}
     `;
     container.appendChild(card);
   });
@@ -1509,3 +1909,6 @@ function pasteSampleDraftAndReview() {
     runComplianceReview();
   }, 200);
 }
+
+//
+

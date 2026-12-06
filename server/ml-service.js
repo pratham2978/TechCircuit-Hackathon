@@ -63,7 +63,7 @@ async function predictTone(text) {
         status: 'unavailable',
         error: 'Python tone classification timed out after 15s'
       });
-    }, 15000);
+    }, 30000);
 
     pyProcess.stdout.on('data', (data) => {
       stdoutData += data.toString();
